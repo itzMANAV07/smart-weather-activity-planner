@@ -59,6 +59,4 @@ The project creation command is only needed once. Wrangler prompts for each secr
 
 ## Credits
 
-UI review workflow: [unslop by Damir Sokolovsky](https://github.com/heydamir/unslop), licensed under CC BY 4.0.
-
 Built by [Manav](https://github.com/itzMANAV07) · [LinkedIn](https://www.linkedin.com/in/manav-476733385/) · myself.manav07@gmail.com
