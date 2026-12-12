@@ -52,16 +52,16 @@ export const ActivitySuggestions = ({ activities, loading }: ActivitySuggestions
   // If still loading, show placeholder cards with animation
   if (loading) {
     return (
-      <div className="space-y-4 animate-in fade-in duration-500">
+    <div className="space-y-4" aria-live="polite">
         {/* Show "thinking" message with animated star icon */}
         <div className="flex items-center gap-2 mb-6">
-          <Sparkles className="h-6 w-6 text-accent animate-pulse" />
-          <h2 className="text-2xl font-bold text-foreground">AI is thinking...</h2>
+          <Sparkles className="h-5 w-5 text-muted-foreground" />
+          <h2 className="text-xl font-medium text-foreground">Finding activity ideas…</h2>
         </div>
         {/* Show 3 placeholder cards with pulsing animation */}
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
-            <Card key={i} className="p-6 bg-gradient-card animate-pulse">
+            <Card key={i} className="p-6 bg-card">
               <div className="space-y-3">
                 {/* Gray bars that pulse to show loading */}
                 <div className="h-4 bg-muted rounded w-3/4" />
@@ -95,7 +95,7 @@ export const ActivitySuggestions = ({ activities, loading }: ActivitySuggestions
         {activities.map((activity, index) => (
           <Card 
             key={index}
-            className="p-5 bg-card border border-border/50 hover:border-primary/50 hover:shadow-md transition-all duration-200 group cursor-pointer"
+            className="p-5 bg-card border border-border/50 hover:border-primary/50 hover:shadow-md transition-colors duration-200 group"
             style={{ animationDelay: `${index * 100}ms` }}
           >
             <div className="space-y-4">

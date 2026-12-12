@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 interface HeaderProps {
   onLocationDetected: (location: string) => void;
-  onSearch: () => void;
+  onSearch: (location?: string) => void;
 }
 
 export const Header = ({ onLocationDetected, onSearch }: HeaderProps) => {
@@ -12,9 +12,9 @@ export const Header = ({ onLocationDetected, onSearch }: HeaderProps) => {
   const [detecting, setDetecting] = useState(false);
 
   useEffect(() => {
-    // Set dark mode as default on initial load
-    document.documentElement.classList.add('dark');
-    setIsDark(true);
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", dark);
+    setIsDark(dark);
   }, []);
 
   const toggleTheme = () => {
@@ -37,11 +37,14 @@ export const Header = ({ onLocationDetected, onSearch }: HeaderProps) => {
             `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json`
           );
           const data = await response.json();
-          const city = data.address?.city || data.address?.town || data.address?.village || data.address?.county || 'Unknown';
-          onLocationDetected(city);
-          setTimeout(() => onSearch(), 100);
+          const city = data.address?.city || data.address?.town || data.address?.village || data.address?.county;
+          const searchValue = city || `${latitude.toFixed(3)}, ${longitude.toFixed(3)}`;
+          onLocationDetected(searchValue);
+          onSearch(searchValue);
         } catch {
-          onLocationDetected(`${position.coords.latitude.toFixed(2)}, ${position.coords.longitude.toFixed(2)}`);
+          const coordinates = `${position.coords.latitude.toFixed(3)}, ${position.coords.longitude.toFixed(3)}`;
+          onLocationDetected(coordinates);
+          onSearch(coordinates);
         } finally {
           setDetecting(false);
         }
@@ -49,7 +52,7 @@ export const Header = ({ onLocationDetected, onSearch }: HeaderProps) => {
       () => {
         setDetecting(false);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
     );
   };
 

@@ -60,14 +60,14 @@ export const WeatherMetricsGrid = ({
       value: sunset || "--:--",
       subtext: "PM",
     },
-  ];
+  ].filter((metric) => metric.label !== "UV Index" || uvIndex > 0);
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
       {metrics.map((metric) => (
         <div
           key={metric.label}
-          className="bg-card rounded-2xl p-4 border border-border/50 hover:border-primary/30 transition-all duration-200 hover:shadow-medium"
+          className="bg-card rounded-xl p-4 border border-border hover:border-primary/30 transition-colors"
         >
           <div className="flex items-center gap-2 mb-3">
             <metric.icon className="h-4 w-4 text-primary" />

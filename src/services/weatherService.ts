@@ -1,4 +1,4 @@
-const OPENWEATHER_API_KEY = "8ae4500adfa5be07e29890719e216cc0";
+const WEATHER_API = "/api/weather";
 
 export interface WeatherData {
   temperature: number;
@@ -48,6 +48,23 @@ export interface BestTimeSlot {
   recommendation: string;
 }
 
+interface ForecastItem {
+  dt: number;
+  main: { temp: number; temp_max: number; temp_min: number };
+  weather?: Array<{ main?: string; description?: string }>;
+  pop?: number;
+}
+
+interface CurrentWeatherPayload {
+  main: { temp: number; feels_like: number; humidity: number; pressure: number };
+  weather?: Array<{ main?: string; description?: string }>;
+  wind: { speed: number };
+  visibility?: number;
+  clouds?: { all?: number };
+  sys?: { sunrise?: number; sunset?: number };
+  timezone?: number;
+}
+
 function getCondition(main: string, desc: string): string {
   const m = main.toLowerCase();
   const d = desc.toLowerCase();
@@ -58,6 +75,16 @@ function getCondition(main: string, desc: string): string {
   if (m.includes("clear")) return "Sunny";
   if (m.includes("mist") || m.includes("fog") || m.includes("haze")) return "Foggy";
   return "Partly Cloudy";
+}
+
+function atLocationTime(timestamp: number, offsetSeconds: number): Date {
+  return new Date((timestamp + offsetSeconds) * 1000);
+}
+
+function formatLocationTime(timestamp: number, offsetSeconds: number): string {
+  return atLocationTime(timestamp, offsetSeconds).toLocaleTimeString("en-US", {
+    timeZone: "UTC", hour: "numeric", minute: "2-digit", hour12: true,
+  });
 }
 
 function aqiToUS(index: number): { aqi: number; category: string } {
@@ -71,14 +98,6 @@ function aqiToUS(index: number): { aqi: number; category: string } {
   return map[index] || { aqi: 50, category: "Moderate" };
 }
 
-function uvCategoryFromIndex(uv: number): string {
-  if (uv <= 2) return "Low";
-  if (uv <= 5) return "Moderate";
-  if (uv <= 7) return "High";
-  if (uv <= 10) return "Very High";
-  return "Extreme";
-}
-
 export async function fetchWeatherData(location: string): Promise<{
   weather: WeatherData;
   forecasts: DailyForecast[];
@@ -86,24 +105,16 @@ export async function fetchWeatherData(location: string): Promise<{
   alerts: WeatherAlert[];
   bestTimeSlots: BestTimeSlot[];
 }> {
-  // Geocode
-  const geoRes = await fetch(
-    `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(location)}&limit=1&appid=${OPENWEATHER_API_KEY}`
-  );
-  const geoData = await geoRes.json();
-  if (!geoData || geoData.length === 0) throw new Error("Location not found");
-  const { lat, lon } = geoData[0];
+  const response = await fetch(`${WEATHER_API}?location=${encodeURIComponent(location)}`);
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "Could not load weather. Please try again.");
 
-  // Fetch weather, forecast, AQI in parallel
-  const [weatherRes, forecastRes, aqiRes] = await Promise.all([
-    fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${OPENWEATHER_API_KEY}&units=metric`),
-    fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lon}&appid=${OPENWEATHER_API_KEY}&units=metric`),
-    fetch(`https://api.openweathermap.org/data/2.5/air_pollution?lat=${lat}&lon=${lon}&appid=${OPENWEATHER_API_KEY}`),
-  ]);
-
-  const weatherData = await weatherRes.json();
-  const forecastData = await forecastRes.json();
-  const aqiData = await aqiRes.json();
+  const { weatherData, forecastData, aqiData } = payload as {
+    weatherData: CurrentWeatherPayload;
+    forecastData: { list?: ForecastItem[] };
+    aqiData: { list?: Array<{ main?: { aqi?: number } }> } | null;
+  };
+  const timezoneOffset = weatherData.timezone ?? 0;
 
   // Current weather
   const temperature = Math.round(weatherData.main.temp);
@@ -118,16 +129,17 @@ export async function fetchWeatherData(location: string): Promise<{
   const rainChance = Math.round(hasRain ? Math.min(90, 50 + clouds / 2) : Math.min(30, clouds / 3));
 
   const sunrise = weatherData.sys?.sunrise
-    ? new Date(weatherData.sys.sunrise * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    ? formatLocationTime(weatherData.sys.sunrise, timezoneOffset)
     : "6:00 AM";
   const sunset = weatherData.sys?.sunset
-    ? new Date(weatherData.sys.sunset * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+    ? formatLocationTime(weatherData.sys.sunset, timezoneOffset)
     : "6:00 PM";
 
-  const aqiIndex = aqiData?.list?.[0]?.main?.aqi || 2;
-  const { aqi, category: aqiCategory } = aqiToUS(aqiIndex);
-  const uvIndex = Math.min(11, Math.max(1, Math.round(8 - clouds / 15)));
-  const uvCategory = uvCategoryFromIndex(uvIndex);
+  const aqiIndex = aqiData?.list?.[0]?.main?.aqi;
+  const { aqi, category: aqiCategory } = aqiIndex ? aqiToUS(aqiIndex) : { aqi: 0, category: "Unavailable" };
+  // OpenWeather current weather does not include UV; mark it unavailable instead of inventing a value.
+  const uvIndex = 0;
+  const uvCategory = "Unavailable";
 
   const weather: WeatherData = {
     temperature, feelsLike, condition, humidity, windSpeed, visibility, pressure,
@@ -135,25 +147,35 @@ export async function fetchWeatherData(location: string): Promise<{
   };
 
   // 5-day forecast
-  const dailyMap = new Map<string, any>();
-  for (const item of forecastData.list) {
-    const date = new Date(item.dt * 1000);
-    const key = date.toDateString();
-    const hour = date.getHours();
-    if (!dailyMap.has(key) || Math.abs(hour - 12) < Math.abs(dailyMap.get(key).hour - 12)) {
-      dailyMap.set(key, { dt: item.dt, hour, temp_max: item.main.temp_max, temp_min: item.main.temp_min, weather: item.weather, pop: item.pop || 0 });
+  const dailyMap = new Map<string, ForecastItem & { hour: number }>();
+  for (const item of forecastData.list ?? []) {
+    const date = atLocationTime(item.dt, timezoneOffset);
+    const key = `${date.getUTCFullYear()}-${date.getUTCMonth()}-${date.getUTCDate()}`;
+    const hour = date.getUTCHours();
+    const currentDay = dailyMap.get(key);
+    if (!currentDay) {
+      dailyMap.set(key, { ...item, hour });
+    } else {
+      currentDay.main.temp_max = Math.max(currentDay.main.temp_max, item.main.temp_max);
+      currentDay.main.temp_min = Math.min(currentDay.main.temp_min, item.main.temp_min);
+      if (Math.abs(hour - 12) < Math.abs(currentDay.hour - 12)) {
+        currentDay.dt = item.dt;
+        currentDay.hour = hour;
+        currentDay.weather = item.weather;
+        currentDay.pop = item.pop;
+      }
     }
   }
 
-  const forecasts: DailyForecast[] = Array.from(dailyMap.values()).slice(0, 5).map((item: any) => {
-    const date = new Date(item.dt * 1000);
+  const forecasts: DailyForecast[] = Array.from(dailyMap.values()).slice(0, 5).map((item) => {
+    const date = atLocationTime(item.dt, timezoneOffset);
     const cond = getCondition(item.weather?.[0]?.main || "", item.weather?.[0]?.description || "");
     const rc = Math.round((item.pop || 0) * 100);
     return {
-      date: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-      day: date.toLocaleDateString("en-US", { weekday: "short" }),
-      tempHigh: Math.round(item.temp_max),
-      tempLow: Math.round(item.temp_min),
+      date: date.toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }),
+      day: date.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }),
+      tempHigh: Math.round(item.main.temp_max),
+      tempLow: Math.round(item.main.temp_min),
       condition: cond,
       rainChance: rc,
       needsUmbrella: rc > 30 || cond.toLowerCase().includes("rain"),
@@ -161,11 +183,11 @@ export async function fetchWeatherData(location: string): Promise<{
   });
 
   // Hourly forecast
-  const hourlyForecasts: HourlyForecast[] = forecastData.list.slice(0, 8).map((item: any) => {
-    const date = new Date(item.dt * 1000);
+  const hourlyForecasts: HourlyForecast[] = (forecastData.list ?? []).slice(0, 8).map((item) => {
+    const date = atLocationTime(item.dt, timezoneOffset);
     const cond = getCondition(item.weather?.[0]?.main || "", item.weather?.[0]?.description || "");
     return {
-      time: date.toLocaleTimeString("en-US", { hour: "numeric", hour12: true }),
+      time: date.toLocaleTimeString("en-US", { timeZone: "UTC", hour: "numeric", hour12: true }),
       temp: Math.round(item.main.temp),
       condition: cond,
       rainChance: Math.round((item.pop || 0) * 100),
@@ -188,12 +210,12 @@ export async function fetchWeatherData(location: string): Promise<{
     { time: "Evening (4–7 PM)", factor: 0.9 },
     { time: "Night (7–9 PM)", factor: 0.75 },
   ];
-  const bestTimeSlots: BestTimeSlot[] = timeWindows.map(w => {
+  const bestTimeSlots: BestTimeSlot[] = aqiIndex ? timeWindows.map(w => {
     const est = Math.round(aqi * w.factor);
     const cat = est <= 50 ? "Good" : est <= 100 ? "Moderate" : est <= 150 ? "Unhealthy for Sensitive Groups" : "Unhealthy";
     const rec = est <= 50 ? "Excellent – great for all outdoor activities." : est <= 100 ? "Acceptable – suitable for most people." : est <= 150 ? "Sensitive groups should limit outdoor exertion." : "Avoid outdoor activities if possible.";
     return { time: w.time, aqi: est, aqiCategory: cat, recommendation: rec };
-  }).sort((a, b) => a.aqi - b.aqi);
+  }).sort((a, b) => a.aqi - b.aqi) : [];
 
   return { weather, forecasts, hourlyForecasts, alerts, bestTimeSlots };
 }

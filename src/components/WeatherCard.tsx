@@ -22,7 +22,7 @@ interface WeatherCardProps {
 // This component shows current weather details
 export const WeatherCard = ({ weather, location }: WeatherCardProps) => {
   // Calculate if umbrella is needed (rain chance over 30%)
-  const needsUmbrella = weather.rainChance > 30;
+  const needsUmbrella = weather.rainChance >= 30;
   
   // Display the weather card
   return (
